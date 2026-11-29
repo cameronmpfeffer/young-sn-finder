@@ -285,13 +285,15 @@ async function show(date) {
   $("next").onclick = () => show(days[i - 1].date);
   const box = $("reports");
   const withReports = day.runs.filter(r => r.report);
+  if (day.report) withReports.push({report: day.report, whole_day: true,
+    local: day.runs[day.runs.length - 1].local, new: day.new, classified: day.classified});
   if (!withReports.length) {
     box.innerHTML = '<div class="empty">No new alerts or classifications on this day.</div>';
     return;
   }
   for (const r of withReports.slice().reverse()) {
     const fig = document.createElement("section"); fig.className = "report";
-    fig.innerHTML = `<div class="cap"><b>Report from the ${esc(r.local)} HST run</b><span>${plural(r.new || 0, "new alert")}, ${r.classified || 0} newly classified</span>` +
+    fig.innerHTML = `<div class="cap"><b>${r.whole_day ? "Everything found this day, in the order found" : "Report from the " + esc(r.local) + " HST run"}</b><span>${plural(r.new || 0, "new alert")}, ${r.classified || 0} newly classified</span>` +
       `<span class="spacer"></span><button class="linkbtn" type="button" style="color:var(--muted)">Open in new tab</button></div>` +
       `<p class="status" style="padding:20px">Decrypting…</p>`;
     box.appendChild(fig);
@@ -301,9 +303,9 @@ async function show(date) {
       doc = doc.replace(/<head>/i, '<head><base target="_blank"><style>' +
         'body{max-width:none !important;margin:0 !important;padding:6px 18px 18px !important}' +
         'body>h1{display:none}table{display:block;overflow-x:auto}' +
-        'td:first-child .small:first-of-type,td:first-child br:first-of-type{display:none}</style>');
+        'td:first-child>.small:first-of-type,td:first-child>br:first-of-type{display:none}</style>');
       const fr = document.createElement("iframe");
-      fr.title = "Alert report, " + date + " " + r.local + " HST";
+      fr.title = r.whole_day ? "Alert report, " + date : "Alert report, " + date + " " + r.local + " HST";
       fr.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
       fr.srcdoc = doc;
       fr.onload = () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 4) + "px"; } catch (e) {} };
