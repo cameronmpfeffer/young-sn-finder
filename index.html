@@ -170,8 +170,11 @@ async function unlock(username, password) {
 async function useKey(raw) {
   KEY = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
 }
-async function getFile(rel) {
-  const r = await fetch(rel + ".bin", {cache: rel === "manifest" ? "no-cache" : "default"});
+async function getFile(rel, v) {
+  // Reports are requested by content version (?v=...), so a report rewritten by a later
+  // run is never taken from the browser cache.  Without a version, revalidate every time.
+  const url = rel + ".bin" + (v ? "?v=" + encodeURIComponent(v) : "");
+  const r = await fetch(url, {cache: v ? "default" : "no-cache"});
   if (!r.ok) throw new Error("Could not load " + rel + " (HTTP " + r.status + ")");
   const b = new Uint8Array(await r.arrayBuffer());
   const pt = await crypto.subtle.decrypt(
@@ -285,7 +288,7 @@ async function show(date) {
   $("next").onclick = () => show(days[i - 1].date);
   const box = $("reports");
   const withReports = day.runs.filter(r => r.report);
-  if (day.report) withReports.push({report: day.report, whole_day: true,
+  if (day.report) withReports.push({report: day.report, report_v: day.report_v, whole_day: true,
     local: day.runs[day.runs.length - 1].local, new: day.new, classified: day.classified});
   if (!withReports.length) {
     box.innerHTML = '<div class="empty">No new alerts or classifications on this day.</div>';
@@ -298,7 +301,7 @@ async function show(date) {
       `<p class="status" style="padding:20px">Decrypting…</p>`;
     box.appendChild(fig);
     try {
-      let doc = await getFile(r.report);
+      let doc = await getFile(r.report, r.report_v);
       if (CURRENT !== date) return;
       doc = doc.replace(/<head>/i, '<head><base target="_blank"><style>' +
         'body{max-width:none !important;margin:0 !important;padding:6px 18px 18px !important}' +
