@@ -182,6 +182,62 @@ async function getFile(rel, v) {
   return new TextDecoder().decode(pt);
 }
 
+/* ---------- sortable tables ---------- */
+// young_sn_finder.py replaces the next line with makeSortable() when it builds the site.
+
+function makeSortable(doc) {
+  const collator = new Intl.Collator("en", {numeric: true, sensitivity: "base"});
+  const text = el => el ? el.textContent.trim() : "";
+  // Value a cell is sorted by; null (no value) always goes to the bottom.
+  function sortKey(header, td) {
+    let v;
+    if (/^Transient/.test(header)) {           // TNS order: 2026z comes before 2026aa
+      const m = /(\d{4})([A-Za-z]+)/.exec(text(td.querySelector("b")));
+      return m ? m[1] + String(m[2].length).padStart(2, "0") + m[2] : null;
+    }
+    if (/^Position/.test(header)) v = parseFloat(text(td.querySelector(".small")));      // RA, degrees
+    else if (/tonight$/.test(header)) v = /^not /.test(text(td)) ? 0 : parseFloat(text(td));  // hours
+    else if (td.classList.contains("num")) v = parseFloat(text(td));
+    else if (/galaxy/.test(header)) return text(td.querySelector("a")) || null;
+    else if (/^Classification/.test(header)) return text(td.querySelector(".type")) || null;
+    else return text(td) || null;
+    return Number.isNaN(v) ? null : v;
+  }
+  for (const table of doc.querySelectorAll("table")) {
+    if (!table.tHead || !table.tBodies.length || table.dataset.sortable) continue;
+    table.dataset.sortable = "1";
+    const body = table.tBodies[0], original = [...body.rows], heads = [...table.tHead.rows[0].cells];
+    heads.forEach((th, col) => {
+      const header = text(th), btn = doc.createElement("button");
+      btn.type = "button"; btn.className = "sort"; btn.title = "Sort by this column";
+      btn.append(...th.childNodes);
+      th.append(btn);
+      btn.addEventListener("click", () => {
+        const down = th.getAttribute("aria-sort") === "ascending";
+        for (const h of heads) h.removeAttribute("aria-sort");
+        th.setAttribute("aria-sort", down ? "descending" : "ascending");
+        const rows = original.map(tr => ({tr, key: sortKey(header, tr.cells[col])}));
+        rows.sort((a, b) => {
+          if (a.key === null || b.key === null) return (a.key === null) - (b.key === null);
+          const d = typeof a.key === "number" ? a.key - b.key : collator.compare(a.key, b.key);
+          return down ? -d : d;
+        });
+        body.append(...rows.map(r => r.tr));
+      });
+    });
+  }
+  const style = doc.createElement("style");
+  style.textContent = `
+    button.sort{all:unset;cursor:pointer;white-space:nowrap}
+    button.sort:hover{color:#1c5cab}
+    button.sort:focus-visible{outline:2px solid #1c5cab;outline-offset:2px}
+    button.sort::after{content:"\\2195";display:inline-block;width:1em;margin-left:3px;text-align:center;color:#b5b4aa}
+    th[aria-sort=ascending] button.sort::after{content:"\\2191";color:#1c5cab}
+    th[aria-sort=descending] button.sort::after{content:"\\2193";color:#1c5cab}`;
+  doc.head.append(style);
+}
+
+
 /* ---------- dates ---------- */
 const parseDay = d => new Date(d + "T12:00:00Z");
 const fmt = (d, o) => new Intl.DateTimeFormat("en-GB", Object.assign({timeZone: "UTC"}, o)).format(parseDay(d));
@@ -309,12 +365,19 @@ async function show(date) {
         'td:first-child>.small:first-of-type,td:first-child>br:first-of-type{display:none}</style>');
       const fr = document.createElement("iframe");
       fr.title = r.whole_day ? "Alert report, " + date : "Alert report, " + date + " " + r.local + " HST";
-      fr.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
-      fr.srcdoc = doc;
-      fr.onload = () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 4) + "px"; } catch (e) {} };
+      // Nothing inside a report may run or load: the policy below blocks its scripts.  The sandbox
+      // still needs allow-scripts, or Safari ignores clicks on the sort buttons that this page adds.
+      fr.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+      fr.srcdoc = doc.replace("<head>", "<head><meta http-equiv=\"Content-Security-Policy\" " +
+        "content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">");
+      // Report scripts are blocked in the frame, so the sorting is attached from this page.
+      fr.onload = () => { try { makeSortable(fr.contentDocument); } catch (e) {} try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 4) + "px"; } catch (e) {} };
       fig.querySelector(".status").replaceWith(fr);
       fig.querySelector(".linkbtn").onclick = () => {
-        const url = URL.createObjectURL(new Blob([doc], {type: "text/html"}));
+        // Reports written before sorting existed do not contain the script yet.
+        const page = doc.includes("makeSortable") ? doc : doc.replace("</body>",
+          () => "<script>" + makeSortable + "\nmakeSortable(document);</" + "script></body>");
+        const url = URL.createObjectURL(new Blob([page], {type: "text/html"}));
         window.open(url, "_blank", "noopener");
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       };
